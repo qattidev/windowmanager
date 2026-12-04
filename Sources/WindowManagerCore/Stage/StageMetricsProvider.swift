@@ -66,7 +66,11 @@ public struct SystemDefaultsReader: SystemDefaultsReading {
 }
 
 public struct CGWindowServerQuery: WindowServerQuerying {
-    public init() {}
+    private let excludedPID: Int32
+
+    public init(excludedPID: Int32 = ProcessInfo.processInfo.processIdentifier) {
+        self.excludedPID = excludedPID
+    }
 
     public func onScreenWindows() -> [StageStripWindowInfo] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
@@ -74,6 +78,10 @@ public struct CGWindowServerQuery: WindowServerQuerying {
             return []
         }
         return rawList.compactMap { entry in
+            if let ownerPID = (entry[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+               ownerPID == excludedPID {
+                return nil
+            }
             guard let ownerName = entry[kCGWindowOwnerName as String] as? String,
                   let boundsDict = entry[kCGWindowBounds as String] as? [String: Any],
                   let cgRect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else {
