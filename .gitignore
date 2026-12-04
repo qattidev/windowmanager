@@ -1,0 +1,28 @@
+# Swift Package Manager & Build Output
+/.build/
+/build/
+Packages/
+Package.resolved
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+.swiftpm/
+
+# Debug, Profiling & Coverage Artifacts
+*.dSYM
+*.dSYM.zip
+*.profraw
+*.profdata
+
+# macOS System Files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Editor & Local Scratch Files
+.vscode/
+.idea/
+*.swp
+*~
