@@ -12,6 +12,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
 
     public var modifierBindings: [ModifierChord: WidthFraction]
     public var swipeThresholdPoints: Double
+    public var enableModifierWindowDrag: Bool
     public var enableDiagonalCornerQuarters: Bool
     public var respectStageManagerStrip: Bool
     public var stageManagerStripWidthOverride: Double?
@@ -21,6 +22,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     public init(
         modifierBindings: [ModifierChord: WidthFraction] = AppConfig.defaultModifierBindings,
         swipeThresholdPoints: Double = 28.0,
+        enableModifierWindowDrag: Bool = true,
         enableDiagonalCornerQuarters: Bool = true,
         respectStageManagerStrip: Bool = true,
         stageManagerStripWidthOverride: Double? = nil,
@@ -29,6 +31,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     ) {
         self.modifierBindings = modifierBindings
         self.swipeThresholdPoints = swipeThresholdPoints
+        self.enableModifierWindowDrag = enableModifierWindowDrag
         self.enableDiagonalCornerQuarters = enableDiagonalCornerQuarters
         self.respectStageManagerStrip = respectStageManagerStrip
         self.stageManagerStripWidthOverride = stageManagerStripWidthOverride
@@ -60,6 +63,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case modifierBindings
         case swipeThresholdPoints
+        case enableModifierWindowDrag
         case enableDiagonalCornerQuarters
         case respectStageManagerStrip
         case stageManagerStripWidthOverride
@@ -79,6 +83,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
             self.modifierBindings = Self.defaultModifierBindings
         }
         self.swipeThresholdPoints = try container.decodeIfPresent(Double.self, forKey: .swipeThresholdPoints) ?? 28.0
+        self.enableModifierWindowDrag = try container.decodeIfPresent(Bool.self, forKey: .enableModifierWindowDrag) ?? true
         self.enableDiagonalCornerQuarters = try container.decodeIfPresent(Bool.self, forKey: .enableDiagonalCornerQuarters) ?? true
         self.respectStageManagerStrip = try container.decodeIfPresent(Bool.self, forKey: .respectStageManagerStrip) ?? true
         self.stageManagerStripWidthOverride = try container.decodeIfPresent(Double.self, forKey: .stageManagerStripWidthOverride)
@@ -101,6 +106,7 @@ public struct AppConfig: Codable, Equatable, Sendable {
             }
         try container.encode(entries, forKey: .modifierBindings)
         try container.encode(swipeThresholdPoints, forKey: .swipeThresholdPoints)
+        try container.encode(enableModifierWindowDrag, forKey: .enableModifierWindowDrag)
         try container.encode(enableDiagonalCornerQuarters, forKey: .enableDiagonalCornerQuarters)
         try container.encode(respectStageManagerStrip, forKey: .respectStageManagerStrip)
         try container.encode(stageManagerStripWidthOverride, forKey: .stageManagerStripWidthOverride)

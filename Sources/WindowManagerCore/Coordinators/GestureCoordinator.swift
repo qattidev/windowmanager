@@ -4,9 +4,11 @@ import Foundation
 public final class GestureCoordinator {
     private struct ActiveSession {
         let targetWindow: WindowSnapshot
-        let targetDisplay: DisplayDescriptor
-        let usableStageBounds: QuartzRect
+        var targetDisplay: DisplayDescriptor
+        var usableStageBounds: QuartzRect
+        var usableBoundsByDisplayUUID: [String: QuartzRect]
         let primaryScreenHeight: Double
+        var lastPreviewFrame: QuartzRect?
         let log: LogContext
     }
 
@@ -52,6 +54,15 @@ public final class GestureCoordinator {
         case .commit(_, let fraction, let direction):
             handleCommit(fraction: fraction, direction: direction)
 
+        case .beginDrag(let targetWindow, let cursorLocation, let fraction):
+            handleBeginDrag(targetWindow: targetWindow, cursorLocation: cursorLocation, fraction: fraction)
+
+        case .updateDrag(let cursorLocation, let fraction):
+            handleUpdateDrag(cursorLocation: cursorLocation, fraction: fraction)
+
+        case .commitDrag(let cursorLocation, let fraction):
+            handleCommitDrag(cursorLocation: cursorLocation, fraction: fraction)
+
         case .cancel:
             handleCancel()
         }
@@ -71,53 +82,25 @@ public final class GestureCoordinator {
             return
         }
 
-        let displays = stageProvider.connectedDisplays(log: beginLog)
-        let targetDisplay = stageProvider.display(containing: cursorLocation, log: beginLog)
-            ?? stageProvider.display(forWindowFrame: targetWindow.frame, log: beginLog)
-            ?? displays.first(where: \.isPrimary)
-            ?? displays.first
-
-        guard let targetDisplay else {
+        guard let session = makeSession(
+            targetWindow: targetWindow,
+            cursorLocation: cursorLocation,
+            operation: "gestureSnap",
+            log: beginLog
+        ) else {
             activeSession = nil
-            beginLog.warning("No display found for gesture session")
             return
         }
 
-        let primaryScreenHeight = (displays.first(where: \.isPrimary) ?? displays.first ?? targetDisplay)
-            .fullFrame
-            .height
-
-        let sessionLog = baseLog.with([
-            "operation": "gestureSnap",
-            "windowID": "\(targetWindow.identity.windowID)",
-            "bundleID": targetWindow.identity.bundleIdentifier,
-            "displayUUID": targetDisplay.uuid
-        ])
-
-        let usableStageBounds = stageProvider.usableStageFrame(
-            for: targetDisplay,
-            config: config,
-            log: sessionLog
-        )
-
-        historyStore.recordOriginalFrameIfAbsent(
-            targetWindow.frame,
-            for: targetWindow.identity.windowID
-        )
-
-        activeSession = ActiveSession(
-            targetWindow: targetWindow,
-            targetDisplay: targetDisplay,
-            usableStageBounds: usableStageBounds,
-            primaryScreenHeight: primaryScreenHeight,
-            log: sessionLog
-        )
-        sessionLog.debug("Started gesture session")
+        activeSession = session
+        session.log.debug("Started gesture session")
     }
 
     private func handleUpdate(fraction: WidthFraction, direction: SnapDirection?) {
-        guard let session = activeSession else { return }
+        guard var session = activeSession else { return }
         guard let direction else {
+            session.lastPreviewFrame = nil
+            activeSession = session
             overlayPresenter.hidePreview()
             return
         }
@@ -132,6 +115,8 @@ public final class GestureCoordinator {
 
         switch result {
         case .frame(let rect):
+            session.lastPreviewFrame = rect
+            activeSession = session
             overlayPresenter.showPreview(
                 frame: rect,
                 primaryScreenHeight: session.primaryScreenHeight
@@ -139,11 +124,15 @@ public final class GestureCoordinator {
 
         case .restorePreviousFrame:
             if let previousFrame = historyStore.previousFrame(for: session.targetWindow.identity.windowID) {
+                session.lastPreviewFrame = previousFrame
+                activeSession = session
                 overlayPresenter.showPreview(
                     frame: previousFrame,
                     primaryScreenHeight: session.primaryScreenHeight
                 )
             } else {
+                session.lastPreviewFrame = nil
+                activeSession = session
                 overlayPresenter.hidePreview()
             }
         }
@@ -191,11 +180,183 @@ public final class GestureCoordinator {
         }
     }
 
+    private func handleBeginDrag(
+        targetWindow: WindowSnapshot,
+        cursorLocation: QuartzPoint,
+        fraction: WidthFraction
+    ) {
+        overlayPresenter.hidePreview()
+
+        let beginLog = baseLog.with([
+            "operation": "windowDragBegin",
+            "fraction": fraction.rawValue
+        ])
+
+        guard var session = makeSession(
+            targetWindow: targetWindow,
+            cursorLocation: cursorLocation,
+            operation: "windowDragSnap",
+            log: beginLog
+        ) else {
+            activeSession = nil
+            return
+        }
+
+        let previewFrame = calculator.calculateDropFrame(
+            fraction: fraction,
+            cursorLocation: cursorLocation,
+            usableBounds: session.usableStageBounds,
+            windowGapPoints: config.windowGapPoints,
+            enableCornerZones: config.enableDiagonalCornerQuarters
+        )
+        session.lastPreviewFrame = previewFrame
+        activeSession = session
+        overlayPresenter.showPreview(
+            frame: previewFrame,
+            primaryScreenHeight: session.primaryScreenHeight
+        )
+        session.log.debug("Started window drag snap session")
+    }
+
+    private func handleUpdateDrag(cursorLocation: QuartzPoint, fraction: WidthFraction) {
+        guard var session = activeSession else { return }
+
+        let usableBounds = resolveStageBounds(for: cursorLocation, session: &session)
+        let previewFrame = calculator.calculateDropFrame(
+            fraction: fraction,
+            cursorLocation: cursorLocation,
+            usableBounds: usableBounds,
+            windowGapPoints: config.windowGapPoints,
+            enableCornerZones: config.enableDiagonalCornerQuarters
+        )
+
+        // Skip redundant overlay animations while dragging within the same resolved drop zone.
+        if session.lastPreviewFrame != previewFrame {
+            session.lastPreviewFrame = previewFrame
+            overlayPresenter.showPreview(
+                frame: previewFrame,
+                primaryScreenHeight: session.primaryScreenHeight
+            )
+        }
+        activeSession = session
+    }
+
+    private func handleCommitDrag(cursorLocation: QuartzPoint, fraction: WidthFraction) {
+        overlayPresenter.hidePreview()
+
+        guard var session = activeSession else { return }
+        activeSession = nil
+
+        let usableBounds = resolveStageBounds(for: cursorLocation, session: &session)
+        let dropZone = calculator.resolveDropZone(
+            fraction: fraction,
+            cursorLocation: cursorLocation,
+            usableBounds: usableBounds,
+            enableCornerZones: config.enableDiagonalCornerQuarters
+        )
+        let targetFrame = calculator.calculate(
+            fraction: fraction,
+            dropZone: dropZone,
+            usableBounds: usableBounds,
+            windowGapPoints: config.windowGapPoints
+        )
+
+        let commitLog = session.log.with([
+            "fraction": fraction.rawValue,
+            "displayUUID": session.targetDisplay.uuid
+        ])
+        let applied = windowController.applyFrame(
+            targetFrame,
+            to: session.targetWindow.identity,
+            log: commitLog
+        )
+        commitLog.info("Committed drag snap applied=\(applied)")
+    }
+
     private func handleCancel() {
         overlayPresenter.hidePreview()
         if let session = activeSession {
             session.log.debug("Cancelled gesture session without modifying window")
             activeSession = nil
         }
+    }
+
+    private func makeSession(
+        targetWindow: WindowSnapshot,
+        cursorLocation: QuartzPoint,
+        operation: String,
+        log: LogContext
+    ) -> ActiveSession? {
+        let displays = stageProvider.connectedDisplays(log: log)
+        let targetDisplay = stageProvider.display(containing: cursorLocation, log: log)
+            ?? stageProvider.display(forWindowFrame: targetWindow.frame, log: log)
+            ?? displays.first(where: \.isPrimary)
+            ?? displays.first
+
+        guard let targetDisplay else {
+            log.warning("No display found for gesture session")
+            return nil
+        }
+
+        let primaryScreenHeight = (displays.first(where: \.isPrimary) ?? displays.first ?? targetDisplay)
+            .fullFrame
+            .height
+
+        let sessionLog = baseLog.with([
+            "operation": operation,
+            "windowID": "\(targetWindow.identity.windowID)",
+            "bundleID": targetWindow.identity.bundleIdentifier,
+            "displayUUID": targetDisplay.uuid
+        ])
+
+        let usableStageBounds = stageProvider.usableStageFrame(
+            for: targetDisplay,
+            config: config,
+            log: sessionLog
+        )
+
+        historyStore.recordOriginalFrameIfAbsent(
+            targetWindow.frame,
+            for: targetWindow.identity.windowID
+        )
+
+        return ActiveSession(
+            targetWindow: targetWindow,
+            targetDisplay: targetDisplay,
+            usableStageBounds: usableStageBounds,
+            usableBoundsByDisplayUUID: [targetDisplay.uuid: usableStageBounds],
+            primaryScreenHeight: primaryScreenHeight,
+            lastPreviewFrame: nil,
+            log: sessionLog
+        )
+    }
+
+    private func resolveStageBounds(
+        for cursorLocation: QuartzPoint,
+        session: inout ActiveSession
+    ) -> QuartzRect {
+        if session.targetDisplay.fullFrame.contains(cursorLocation) {
+            return session.usableStageBounds
+        }
+
+        guard let hoveredDisplay = stageProvider.display(containing: cursorLocation, log: session.log) else {
+            return session.usableStageBounds
+        }
+
+        if let cached = session.usableBoundsByDisplayUUID[hoveredDisplay.uuid] {
+            session.targetDisplay = hoveredDisplay
+            session.usableStageBounds = cached
+            return cached
+        }
+
+        let bounds = stageProvider.usableStageFrame(
+            for: hoveredDisplay,
+            config: config,
+            log: session.log
+        )
+        session.targetDisplay = hoveredDisplay
+        session.usableStageBounds = bounds
+        session.usableBoundsByDisplayUUID[hoveredDisplay.uuid] = bounds
+        return bounds
     }
 }

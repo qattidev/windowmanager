@@ -33,6 +33,7 @@ struct JSONConfigAndPresetStoreTests {
         config.windowGapPoints = 12.0
         config.swipeThresholdPoints = 32.0
         config.stageManagerStripWidthOverride = 200.0
+        config.enableModifierWindowDrag = false
         config.enableDiagonalCornerQuarters = false
 
         try store.saveConfig(config, log: log)
@@ -40,10 +41,33 @@ struct JSONConfigAndPresetStoreTests {
         let rawJSON = try String(contentsOf: store.configFileURL, encoding: .utf8)
         #expect(rawJSON.contains("\n"))
         #expect(rawJSON.contains("\"enableDiagonalCornerQuarters\" : false"))
+        #expect(rawJSON.contains("\"enableModifierWindowDrag\" : false"))
         #expect(rawJSON.contains("\"stageManagerStripWidthOverride\" : 200"))
 
         let loaded = try store.loadConfig(log: log)
         #expect(loaded == config)
+    }
+
+    @Test("Legacy config.json without enableModifierWindowDrag defaults to true")
+    func legacyConfigDefaultsEnableModifierWindowDragToTrue() throws {
+        let dir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = JSONConfigAndPresetStore(baseDirectory: dir)
+        let legacyJSON = """
+        {
+          "enableDiagonalCornerQuarters" : true,
+          "launchMissingAppsOnPresetRestore" : true,
+          "respectStageManagerStrip" : true,
+          "swipeThresholdPoints" : 28,
+          "windowGapPoints" : 4
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: store.configFileURL)
+
+        let loaded = try store.loadConfig(log: log)
+        #expect(loaded.enableModifierWindowDrag == true)
+        #expect(loaded.windowGapPoints == 4.0)
     }
 
     @Test("Saves and reloads WindowPresets sorted by slot with ISO-8601 timestamps")

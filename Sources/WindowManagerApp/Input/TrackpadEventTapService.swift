@@ -8,6 +8,8 @@ public final class TrackpadEventTapService: InputTriggerProviding, @unchecked Se
     private let lock = NSLock()
     private var config: AppConfig
     private var classifier = GestureClassifier()
+    private var dragClassifier = WindowDragClassifier()
+    private let dragWindowQuery: DraggedWindowQuerying
     private var intentHandler: (@Sendable (GestureIntent) -> Void)?
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -15,9 +17,11 @@ public final class TrackpadEventTapService: InputTriggerProviding, @unchecked Se
 
     public init(
         config: AppConfig,
+        dragWindowQuery: DraggedWindowQuerying = CGWindowServerDragQuery(),
         log: LogContext = LogContext(category: "TrackpadEventTapService")
     ) {
         self.config = config
+        self.dragWindowQuery = dragWindowQuery
         self.log = log
     }
 
@@ -62,6 +66,9 @@ public final class TrackpadEventTapService: InputTriggerProviding, @unchecked Se
 
         let eventMask: CGEventMask =
             (CGEventMask(1) << CGEventType.scrollWheel.rawValue) |
+            (CGEventMask(1) << CGEventType.leftMouseDown.rawValue) |
+            (CGEventMask(1) << CGEventType.leftMouseDragged.rawValue) |
+            (CGEventMask(1) << CGEventType.leftMouseUp.rawValue) |
             (CGEventMask(1) << CGEventType.flagsChanged.rawValue) |
             (CGEventMask(1) << CGEventType.keyDown.rawValue)
 
@@ -101,6 +108,7 @@ public final class TrackpadEventTapService: InputTriggerProviding, @unchecked Se
         eventTap = nil
         runLoopSource = nil
         classifier.reset()
+        dragClassifier.reset()
         lock.unlock()
 
         if let tap {
@@ -147,6 +155,12 @@ public final class TrackpadEventTapService: InputTriggerProviding, @unchecked Se
             return handleFlagsChanged(event)
         case .scrollWheel:
             return handleScrollWheel(event)
+        case .leftMouseDown:
+            return handleMouseDrag(event, phase: .down)
+        case .leftMouseDragged:
+            return handleMouseDrag(event, phase: .dragged)
+        case .leftMouseUp:
+            return handleMouseDrag(event, phase: .up)
         default:
             return Unmanaged.passUnretained(event)
         }
@@ -159,11 +173,12 @@ public final class TrackpadEventTapService: InputTriggerProviding, @unchecked Se
         }
 
         lock.lock()
-        let cancelIntent = classifier.handleEscapeKey()
+        let swipeCancel = classifier.handleEscapeKey()
+        let dragCancel = dragClassifier.handleEscapeKey()
         let handler = intentHandler
         lock.unlock()
 
-        if let cancelIntent {
+        if let cancelIntent = swipeCancel ?? dragCancel {
             handler?(cancelIntent)
             return nil
         }
@@ -172,20 +187,84 @@ public final class TrackpadEventTapService: InputTriggerProviding, @unchecked Se
 
     private func handleFlagsChanged(_ event: CGEvent) -> Unmanaged<CGEvent>? {
         let chord = Self.modifierChord(from: event.flags)
+        let cursorPoint = QuartzPoint(event.location)
 
         lock.lock()
-        guard classifier.isSessionActive else {
+        let swipeActive = classifier.isSessionActive
+        let trackingDrag = dragClassifier.isTrackingMouseDown
+        guard swipeActive || trackingDrag else {
             lock.unlock()
             return Unmanaged.passUnretained(event)
         }
+
         let currentConfig = config
-        let intent = classifier.handleModifiersChanged(chord, config: currentConfig)
+        var intents: [GestureIntent] = []
+        if swipeActive, let swipeIntent = classifier.handleModifiersChanged(chord, config: currentConfig) {
+            intents.append(swipeIntent)
+        }
+        if trackingDrag {
+            intents.append(
+                contentsOf: dragClassifier.handleModifiersChanged(
+                    chord,
+                    cursorPoint: cursorPoint,
+                    config: currentConfig,
+                    windowQuery: dragWindowQuery
+                )
+            )
+        }
         let handler = intentHandler
         lock.unlock()
 
-        if let intent {
+        for intent in intents {
             handler?(intent)
         }
+        return Unmanaged.passUnretained(event)
+    }
+
+    private func handleMouseDrag(_ event: CGEvent, phase: MouseDragPhase) -> Unmanaged<CGEvent>? {
+        lock.lock()
+        let currentConfig = config
+        if !currentConfig.enableModifierWindowDrag && !dragClassifier.isSessionActive {
+            if phase == .up {
+                dragClassifier.reset()
+            }
+            lock.unlock()
+            return Unmanaged.passUnretained(event)
+        }
+        if phase == .dragged && !dragClassifier.isTrackingMouseDown {
+            lock.unlock()
+            return Unmanaged.passUnretained(event)
+        }
+        let currentLog = log
+        let sample = MouseDragSample(
+            phase: phase,
+            cursorPoint: QuartzPoint(event.location),
+            modifiers: Self.modifierChord(from: event.flags)
+        )
+        let intents = dragClassifier.processMouse(
+            sample,
+            config: currentConfig,
+            windowQuery: dragWindowQuery,
+            log: currentLog
+        )
+        let handler = intentHandler
+        lock.unlock()
+
+        if !intents.isEmpty, let handler {
+            if phase == .up {
+                // Defer commit until the next main runloop turn so WindowServer processes leftMouseUp first.
+                DispatchQueue.main.async {
+                    for intent in intents {
+                        handler(intent)
+                    }
+                }
+            } else {
+                for intent in intents {
+                    handler(intent)
+                }
+            }
+        }
+
         return Unmanaged.passUnretained(event)
     }
 
@@ -198,6 +277,10 @@ public final class TrackpadEventTapService: InputTriggerProviding, @unchecked Se
         let chord = Self.modifierChord(from: event.flags)
 
         lock.lock()
+        if dragClassifier.isConfirmedWindowDrag {
+            lock.unlock()
+            return Unmanaged.passUnretained(event)
+        }
         let currentConfig = config
         let wasActive = classifier.isSessionActive
         let matchesBinding = currentConfig.modifierBindings[chord] != nil

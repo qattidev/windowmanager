@@ -52,6 +52,9 @@ public enum GestureIntent: Equatable, Sendable {
     case begin(cursorLocation: QuartzPoint, fraction: WidthFraction)
     case update(cursorLocation: QuartzPoint, fraction: WidthFraction, direction: SnapDirection?)
     case commit(cursorLocation: QuartzPoint, fraction: WidthFraction, direction: SnapDirection)
+    case beginDrag(targetWindow: WindowSnapshot, cursorLocation: QuartzPoint, fraction: WidthFraction)
+    case updateDrag(cursorLocation: QuartzPoint, fraction: WidthFraction)
+    case commitDrag(cursorLocation: QuartzPoint, fraction: WidthFraction)
     case cancel
 }
 
@@ -105,4 +108,9 @@ public protocol InputTriggerProviding: AnyObject {
     var onIntent: (@Sendable (GestureIntent) -> Void)? { get set }
     func start(log: LogContext) -> Bool
     func stop(log: LogContext)
+}
+
+public protocol DraggedWindowQuerying: Sendable {
+    func windowCandidate(at cursorPoint: QuartzPoint, log: LogContext) -> WindowSnapshot?
+    func currentFrame(for windowID: UInt32) -> QuartzRect?
 }

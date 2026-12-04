@@ -200,6 +200,29 @@ public enum SnapDirection: String, Codable, CaseIterable, Sendable {
     case bottomRight
 }
 
+public enum CornerPosition: String, Codable, CaseIterable, Sendable {
+    case topLeft
+    case topRight
+    case bottomLeft
+    case bottomRight
+}
+
+public enum QuarterColumn: Int, Codable, CaseIterable, Sendable {
+    case first = 0
+    case second = 1
+    case third = 2
+    case fourth = 3
+}
+
+public enum SnapDropZone: Equatable, Hashable, Sendable {
+    case fullStage
+    case left
+    case center
+    case right
+    case quarterColumn(QuarterColumn)
+    case corner(CornerPosition)
+}
+
 public struct ModifierChord: Codable, Equatable, Hashable, Sendable {
     public var control: Bool
     public var option: Bool

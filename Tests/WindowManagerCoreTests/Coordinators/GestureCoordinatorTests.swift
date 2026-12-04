@@ -205,4 +205,95 @@ struct GestureCoordinatorTests {
         coordinator.handle(.commit(cursorLocation: cursorOnLeftMonitor, fraction: .half, direction: .right))
         #expect(windowController.appliedFrames.last?.frame == QuartzRect(x: -720, y: 38, width: 720, height: 862))
     }
+
+    @Test("Window drag previews Left -> Center 1/3 -> Top-Center 100%, deduplicates within same zone, and commits Center 1/3")
+    @MainActor
+    func windowDragPreviewsAndCommitsCenterThird() {
+        let stageProvider = MockScreenAndStageProvider(
+            displays: [Self.primaryDisplay],
+            stageManagerActive: true,
+            usableStageFramesByUUID: ["PRIMARY-UUID": Self.primaryStageBounds]
+        )
+        let windowController = MockWindowController(resolvedTargetWindow: Self.targetWindow)
+        let historyStore = FrameHistoryStore()
+        let overlay = MockOverlayPresenter()
+
+        let coordinator = GestureCoordinator(
+            windowController: windowController,
+            stageProvider: stageProvider,
+            historyStore: historyStore,
+            overlayPresenter: overlay,
+            config: .default
+        )
+
+        // Begin drag on left third -> immediately shows Left 1/3 preview and records pre-drag frame.
+        coordinator.handle(.beginDrag(
+            targetWindow: Self.targetWindow,
+            cursorLocation: QuartzPoint(x: 350, y: 400),
+            fraction: .oneThird
+        ))
+        #expect(historyStore.previousFrame(for: 42) == Self.targetWindow.frame)
+        #expect(overlay.shownPreviews.count == 1)
+        #expect(overlay.shownPreviews.last?.frame == QuartzRect(x: 190, y: 38, width: 510, height: 1042))
+
+        // Drag into Center 1/3 -> updates preview once, then deduplicates subsequent points in Center 1/3.
+        coordinator.handle(.updateDrag(cursorLocation: QuartzPoint(x: 900, y: 400), fraction: .oneThird))
+        coordinator.handle(.updateDrag(cursorLocation: QuartzPoint(x: 960, y: 420), fraction: .oneThird))
+        #expect(overlay.shownPreviews.count == 2)
+        #expect(overlay.shownPreviews.last?.frame == QuartzRect(x: 700, y: 38, width: 510, height: 1042))
+
+        // Drag into small top-center hotspot -> previews 100% Full Stage.
+        coordinator.handle(.updateDrag(cursorLocation: QuartzPoint(x: 955, y: 48), fraction: .oneThird))
+        #expect(overlay.shownPreviews.count == 3)
+        #expect(overlay.shownPreviews.last?.frame == Self.primaryStageBounds)
+
+        // Return to Center 1/3 and commit.
+        coordinator.handle(.commitDrag(cursorLocation: QuartzPoint(x: 955, y: 500), fraction: .oneThird))
+        #expect(!overlay.isVisible)
+        #expect(windowController.appliedFrames == [
+            MockWindowController.AppliedFrame(
+                window: Self.targetWindow.identity,
+                frame: QuartzRect(x: 700, y: 38, width: 510, height: 1042)
+            )
+        ])
+    }
+
+    @Test("Window drag transitions seamlessly across monitors and commits Center 2/4 on secondary display")
+    @MainActor
+    func windowDragAcrossMonitorsCommitsCenterTwoFourths() {
+        let stageProvider = MockScreenAndStageProvider(
+            displays: [Self.primaryDisplay, Self.secondaryLeftDisplay],
+            stageManagerActive: false,
+            usableStageFramesByUUID: [
+                "PRIMARY-UUID": Self.primaryDisplay.visibleFrame,
+                "LEFT-UUID": Self.secondaryLeftDisplay.visibleFrame
+            ]
+        )
+        let windowController = MockWindowController(resolvedTargetWindow: Self.targetWindow)
+        let overlay = MockOverlayPresenter()
+
+        let coordinator = GestureCoordinator(
+            windowController: windowController,
+            stageProvider: stageProvider,
+            overlayPresenter: overlay,
+            config: .default
+        )
+
+        // Start drag on primary display.
+        coordinator.handle(.beginDrag(
+            targetWindow: Self.targetWindow,
+            cursorLocation: QuartzPoint(x: 860, y: 400),
+            fraction: .half
+        ))
+        #expect(overlay.shownPreviews.last?.frame == QuartzRect(x: 430, y: 38, width: 860, height: 1042))
+
+        // Drag onto negative-X secondary display center -> previews Center 2/4 on LEFT-UUID.
+        coordinator.handle(.updateDrag(cursorLocation: QuartzPoint(x: -720, y: 400), fraction: .half))
+        #expect(overlay.shownPreviews.last?.frame == QuartzRect(x: -1080, y: 38, width: 720, height: 862))
+        #expect(overlay.shownPreviews.last?.primaryScreenHeight == 1080)
+
+        coordinator.handle(.commitDrag(cursorLocation: QuartzPoint(x: -720, y: 400), fraction: .half))
+        #expect(!overlay.isVisible)
+        #expect(windowController.appliedFrames.last?.frame == QuartzRect(x: -1080, y: 38, width: 720, height: 862))
+    }
 }
