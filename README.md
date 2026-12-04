@@ -122,6 +122,7 @@ Settings and presets are stored as human-readable, atomically written JSON in:
 | :--- | :--- |
 | `make build` | Compile debug build via `swift build` |
 | `make test` | Run all Swift Testing unit and integration suites (`swift test`) |
+| `make icon` | Regenerate `Resources/AppIcon.icns` via `Scripts/GenerateAppIcon.swift` and `iconutil` |
 | `make app` | Build release binary and package ad-hoc signed `build/WindowManager.app` |
 | `make install` | Quit running instance and install `WindowManager.app` to `/Applications` or `~/Applications` |
 | `make uninstall` | Quit running instance and remove installed `WindowManager.app` |

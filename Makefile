@@ -4,6 +4,9 @@ BUNDLE_ID := com.johannessarpola.windowmanager
 CONFIG ?= release
 BUILD_DIR := build
 APP_BUNDLE := $(BUILD_DIR)/$(APP_NAME).app
+ICON_SET := $(BUILD_DIR)/AppIcon.iconset
+ICON_FILE := Resources/AppIcon.icns
+LSREGISTER := /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 DEFAULT_INSTALL_DIR := $(shell if [ -w "/Applications" ]; then echo "/Applications"; else echo "$(HOME)/Applications"; fi)
 INSTALL_DIR ?= $(DEFAULT_INSTALL_DIR)
 INSTALLED_APP := $(INSTALL_DIR)/$(APP_NAME).app
@@ -29,7 +32,7 @@ else
 SWIFT_TEST_FLAGS :=
 endif
 
-.PHONY: build test app install uninstall run reset-tcc clean
+.PHONY: build test icon app install uninstall run reset-tcc clean
 
 $(MANIFEST_VFS):
 	@mkdir -p "$(BUILD_DIR)" "$(MANIFEST_CACHE)"
@@ -41,14 +44,19 @@ build: $(MANIFEST_PREREQ)
 test: $(MANIFEST_PREREQ)
 	swift test $(SWIFT_MANIFEST_FLAGS) $(SWIFT_TEST_FLAGS)
 
+icon:
+	swift Scripts/GenerateAppIcon.swift "$(ICON_SET)"
+	iconutil -c icns "$(ICON_SET)" -o "$(ICON_FILE)"
+
 app: $(MANIFEST_PREREQ)
 	swift build -c $(CONFIG) $(SWIFT_MANIFEST_FLAGS)
 	@BIN_DIR=$$(swift build -c $(CONFIG) $(SWIFT_MANIFEST_FLAGS) --show-bin-path); \
 	rm -rf "$(APP_BUNDLE)"; \
-	mkdir -p "$(APP_BUNDLE)/Contents/MacOS"; \
+	mkdir -p "$(APP_BUNDLE)/Contents/MacOS" "$(APP_BUNDLE)/Contents/Resources"; \
 	cp "$$BIN_DIR/$(EXECUTABLE_NAME)" "$(APP_BUNDLE)/Contents/MacOS/$(EXECUTABLE_NAME)"; \
 	chmod +x "$(APP_BUNDLE)/Contents/MacOS/$(EXECUTABLE_NAME)"; \
 	cp Resources/Info.plist "$(APP_BUNDLE)/Contents/Info.plist"; \
+	cp "$(ICON_FILE)" "$(APP_BUNDLE)/Contents/Resources/AppIcon.icns"; \
 	codesign --force --deep --sign - "$(APP_BUNDLE)"
 
 install: app
@@ -56,6 +64,8 @@ install: app
 	mkdir -p "$(INSTALL_DIR)"
 	rm -rf "$(INSTALLED_APP)"
 	cp -R "$(APP_BUNDLE)" "$(INSTALLED_APP)"
+	touch "$(INSTALLED_APP)"
+	"$(LSREGISTER)" -f "$(INSTALLED_APP)" 2>/dev/null || true
 	codesign --verify --deep --strict "$(INSTALLED_APP)"
 	@echo "Installed $(APP_NAME) to $(INSTALLED_APP)"
 	@echo "Launch with: open \"$(INSTALLED_APP)\""

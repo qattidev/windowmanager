@@ -8,6 +8,8 @@
     <string>WindowManager</string>
     <key>CFBundleExecutable</key>
     <string>WindowManagerApp</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.johannessarpola.windowmanager</string>
     <key>CFBundleInfoDictionaryVersion</key>

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import WindowManagerCore
 
@@ -39,8 +40,11 @@ public struct MenuBarPopoverView: View {
     private var headerSection: some View {
         VStack(spacing: 8) {
             HStack {
-                Label("WindowManager", systemImage: "macwindow.on.rectangle")
-                    .font(.headline)
+                HStack(spacing: 7) {
+                    appLogoImage
+                    Text("WindowManager")
+                        .font(.headline)
+                }
                 Spacer()
                 stageStatusBadge
             }
@@ -55,6 +59,20 @@ public struct MenuBarPopoverView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var appLogoImage: some View {
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let nsImage = NSImage(contentsOf: url) {
+            Image(nsImage: nsImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 20, height: 20)
+        } else {
+            Image(systemName: "macwindow.on.rectangle")
+                .font(.headline)
+        }
     }
 
     private var stageStatusBadge: some View {
