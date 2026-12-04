@@ -108,8 +108,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = hotkeyService.start(log: startupLog)
         attemptStartTrackpadTap(log: startupLog)
 
-        if !windowController.isAccessibilityTrusted() || !trackpadService.isRunning {
+        let trusted = windowController.isAccessibilityTrusted()
+        if !trusted || !trackpadService.isRunning {
             startPermissionRetryTimer()
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if !trusted {
+                self.showPopover()
+            } else {
+                self.hudController.showToast(
+                    title: "WindowManager Active",
+                    subtitle: "Top bar ready • Hold chord + drag window or swipe"
+                )
+            }
         }
 
         startupLog.info("WindowManager v0 launched")
@@ -128,12 +141,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupStatusItemAndPopover() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.isVisible = true
         if let button = item.button {
-            button.image = NSImage(
+            if let image = NSImage(
                 systemSymbolName: "macwindow.on.rectangle",
                 accessibilityDescription: "WindowManager"
-            )
+            ) {
+                image.isTemplate = true
+                button.image = image
+            } else {
+                button.title = "WM"
+            }
+            button.toolTip = "WindowManager — Presets, Guide & Settings"
             button.action = #selector(togglePopover(_:))
             button.target = self
         }
@@ -141,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let popover = NSPopover()
         popover.behavior = .transient
+        popover.animates = true
         popover.contentViewController = NSHostingController(
             rootView: MenuBarPopoverView(viewModel: viewModel)
         )
@@ -166,14 +187,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
-        guard let popover, let button = statusItem?.button else { return }
+        guard let popover else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
-            refreshStatus()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
+            showPopover()
         }
+    }
+
+    private func showPopover() {
+        guard let popover, let button = statusItem?.button else { return }
+        refreshStatus()
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
     }
 
     private func makeViewModelActions() -> MenuBarViewModel.Actions {
@@ -209,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func requestAccessibilityAccess() {
+        popover?.performClose(nil)
         windowController.promptForAccessibilityPermission()
         if !windowController.isAccessibilityTrusted() {
             startPermissionRetryTimer()
@@ -315,6 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyPreset(slot: Int) {
+        popover?.performClose(nil)
         let applyLog = log.with(["operation": "applyPreset", "slot": "\(slot)"])
         let config = currentConfig
         let manager = presetManager!

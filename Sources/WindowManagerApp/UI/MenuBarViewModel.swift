@@ -4,6 +4,7 @@ import WindowManagerCore
 
 public enum MenuBarTab: String, CaseIterable, Identifiable, Sendable {
     case presets = "Presets"
+    case guide = "Guide"
     case settings = "Settings"
 
     public var id: String { rawValue }
@@ -51,6 +52,8 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public var config: AppConfig
     @Published public var selectedTab: MenuBarTab = .presets
     @Published public var statusMessage: String?
+    @Published public var renamingSlot: Int?
+    @Published public var renameDraft: String = ""
 
     public var actions: Actions
 
@@ -95,6 +98,20 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func saveToNextSlot() {
         actions.onSaveToNextSlot()
+    }
+
+    public func beginRenaming(preset: WindowPreset) {
+        renameDraft = preset.name
+        renamingSlot = preset.slot
+    }
+
+    public func cancelRenaming() {
+        renamingSlot = nil
+    }
+
+    public func commitRename(slot: Int) {
+        actions.onRenamePreset(slot, renameDraft)
+        renamingSlot = nil
     }
 
     public func renamePreset(slot: Int, newName: String) {

@@ -3,8 +3,6 @@ import WindowManagerCore
 
 public struct MenuBarPopoverView: View {
     @ObservedObject private var viewModel: MenuBarViewModel
-    @State private var renamingSlot: Int?
-    @State private var renameDraft: String = ""
 
     public init(viewModel: MenuBarViewModel) {
         self.viewModel = viewModel
@@ -20,9 +18,12 @@ public struct MenuBarPopoverView: View {
                 Divider()
             }
 
-            if viewModel.selectedTab == .presets {
+            switch viewModel.selectedTab {
+            case .presets:
                 presetsContent
-            } else {
+            case .guide:
+                guideContent
+            case .settings:
                 SettingsView(viewModel: viewModel)
             }
 
@@ -155,19 +156,19 @@ public struct MenuBarPopoverView: View {
                     .frame(width: 22, height: 22)
                     .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
 
-                if renamingSlot == preset.slot {
-                    TextField("Preset Name", text: $renameDraft)
+                if viewModel.renamingSlot == preset.slot {
+                    TextField("Preset Name", text: $viewModel.renameDraft)
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
                         .onSubmit {
-                            commitRename(slot: preset.slot)
+                            viewModel.commitRename(slot: preset.slot)
                         }
                     Button("Save") {
-                        commitRename(slot: preset.slot)
+                        viewModel.commitRename(slot: preset.slot)
                     }
                     .controlSize(.small)
                     Button("Cancel") {
-                        renamingSlot = nil
+                        viewModel.cancelRenaming()
                     }
                     .controlSize(.small)
                 } else {
@@ -184,7 +185,7 @@ public struct MenuBarPopoverView: View {
                 }
             }
 
-            if renamingSlot != preset.slot {
+            if viewModel.renamingSlot != preset.slot {
                 HStack(spacing: 6) {
                     Button("Apply (⌥⇧\(preset.slot))") {
                         viewModel.applyPreset(slot: preset.slot)
@@ -203,8 +204,7 @@ public struct MenuBarPopoverView: View {
                     Spacer()
 
                     Button {
-                        renameDraft = preset.name
-                        renamingSlot = preset.slot
+                        viewModel.beginRenaming(preset: preset)
                     } label: {
                         Image(systemName: "pencil")
                     }
@@ -250,9 +250,148 @@ public struct MenuBarPopoverView: View {
         .padding(.vertical, 5)
     }
 
+    private var guideContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Trackpad Swipe Snapping")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Hold a modifier chord, place your cursor over any window, and swipe with two fingers. Steer mid-swipe to preview zones, then lift fingers to snap.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    VStack(spacing: 4) {
+                        guideShortcutRow(
+                            chord: chordDisplay(for: .twoThirds),
+                            title: "Two-Thirds (2/3)",
+                            detail: "←/→ Side • ↑ Full • ↓ Center • Corners"
+                        )
+                        guideShortcutRow(
+                            chord: chordDisplay(for: .half),
+                            title: "Half (1/2)",
+                            detail: "←/→ Side • ↑/↓ Top/Bottom • Corners"
+                        )
+                        guideShortcutRow(
+                            chord: chordDisplay(for: .oneThird),
+                            title: "One-Third (1/3)",
+                            detail: "←/→ Side • ↑ Center 1/3 • ↓ Restore"
+                        )
+                        guideShortcutRow(
+                            chord: chordDisplay(for: .oneFourth),
+                            title: "One-Fourth (1/4)",
+                            detail: "← Col 1↔2 • → Col 4↔3 • ↑ Full • ↓ Center 1/2"
+                        )
+                    }
+                    .padding(.top, 2)
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Modifier + Window Drag Tiling")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Drag any window by its title bar while holding a chord (or press the chord mid-drag) to preview screen spots, then release the mouse to tile.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    VStack(spacing: 4) {
+                        guideShortcutRow(
+                            chord: chordDisplay(for: .twoThirds),
+                            title: "Two-Thirds (2/3)",
+                            detail: "Left 2/3 • Right 2/3 • Corners • Top-Center 100%"
+                        )
+                        guideShortcutRow(
+                            chord: chordDisplay(for: .half),
+                            title: "Half (1/2)",
+                            detail: "Left 1/2 • Center 2/4 • Right 1/2 • Corners"
+                        )
+                        guideShortcutRow(
+                            chord: chordDisplay(for: .oneThird),
+                            title: "One-Third (1/3)",
+                            detail: "Left 1/3 • Center 1/3 • Right 1/3 • Corners"
+                        )
+                        guideShortcutRow(
+                            chord: chordDisplay(for: .oneFourth),
+                            title: "One-Fourth (1/4)",
+                            detail: "Cols 1–4 • Outer 1/4 Corners • Top-Center 100%"
+                        )
+                    }
+                    .padding(.top, 2)
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Gesture Controls")
+                        .font(.subheadline.weight(.semibold))
+                    guideShortcutRow(
+                        chord: "\(chordDisplay(for: .oneThird)) + ↓",
+                        title: "Restore Original Frame",
+                        detail: "Reverts window to pre-snap size"
+                    )
+                    guideShortcutRow(
+                        chord: "Esc",
+                        title: "Cancel Active Swipe",
+                        detail: "Hides preview without moving window"
+                    )
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Stage-Aware Presets (Slots 1–9)")
+                        .font(.subheadline.weight(.semibold))
+                    guideShortcutRow(
+                        chord: "⌥⇧1–9",
+                        title: "Apply Preset",
+                        detail: "Restores layout across Stage & displays"
+                    )
+                    guideShortcutRow(
+                        chord: "⌥⇧⌘1–9",
+                        title: "Save / Update Preset",
+                        detail: "Snapshots visible Stage windows"
+                    )
+                }
+            }
+            .padding(14)
+        }
+        .frame(maxHeight: 360)
+    }
+
+    private func guideShortcutRow(chord: String, title: String, detail: String) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            Text(chord)
+                .font(.caption.monospaced().weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .frame(minWidth: 68)
+                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.caption.weight(.medium))
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func chordDisplay(for fraction: WidthFraction) -> String {
+        guard let chord = viewModel.config.chord(for: fraction), !chord.isEmpty else {
+            return "Unbound"
+        }
+        return chord.displaySymbols
+    }
+
     private var footerSection: some View {
         HStack {
-            Text("Swipe: Hold chord + two-finger drag")
+            Text("Hold chord + drag window or two-finger swipe")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -264,11 +403,6 @@ public struct MenuBarPopoverView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-    }
-
-    private func commitRename(slot: Int) {
-        viewModel.renamePreset(slot: slot, newName: renameDraft)
-        renamingSlot = nil
     }
 
     private func presetSummary(_ preset: WindowPreset) -> String {

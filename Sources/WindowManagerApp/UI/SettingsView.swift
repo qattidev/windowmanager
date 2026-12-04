@@ -181,6 +181,16 @@ public struct SettingsView: View {
                 )
             }
 
+            Toggle("Enable Modifier + Window Drag Tiling", isOn: Binding(
+                get: { viewModel.config.enableModifierWindowDrag },
+                set: { newValue in
+                    var next = viewModel.config
+                    next.enableModifierWindowDrag = newValue
+                    viewModel.updateConfig(next)
+                }
+            ))
+            .font(.caption)
+
             Toggle("Enable Diagonal Corner Quarters", isOn: Binding(
                 get: { viewModel.config.enableDiagonalCornerQuarters },
                 set: { newValue in
